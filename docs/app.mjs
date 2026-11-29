@@ -1,4 +1,5 @@
-import { ROUNDS,distanceMeters,scoreForDistance,pickBars,distanceLabel } from './core.mjs';
+import { ROUNDS,ROUND_WEIGHTS,MAX_SCORE,weightedPoints,totalPoints,distanceMeters,scoreForDistance,dailyBars,dailyDate,dailyDateLabel,nextDailyReset,distanceLabel } from './core.mjs';
+import { HOLD_MS,createHoldGesture } from './hold.mjs';
 
 const $=s=>document.querySelector(s);
 const cities={
@@ -8,18 +9,27 @@ const cities={
     labels:[[42.365,-71.111,'CAMBRIDGE',1],[42.357,-71.06,'BOSTON',1],[42.337,-71.047,'SOUTH BOSTON',1],[42.314,-71.065,'DORCHESTER',1],[42.377,-71.065,'CHARLESTOWN',1],[42.366,-71.053,'NORTH END'],[42.359,-71.07,'BEACON HILL'],[42.349,-71.083,'BACK BAY'],[42.341,-71.069,'SOUTH END'],[42.346,-71.101,'FENWAY'],[42.351,-71.06,'CHINATOWN'],[42.352,-71.043,'SEAPORT'],[42.357,-71.054,'FINANCIAL DISTRICT']]}
 };
 let bars=[],byId,map,tiles,labelsLayer,guessMarker,answerMarker,answerLine,state;
-const storageKey='wheres-the-bar-v1';
+const storagePrefix='wheres-the-bar:daily:v2';
+const memorySaves=new Map();
+const storageKey=(city,date)=>`${storagePrefix}:${city}:${date}`;
+let rolloverTimer,holdGesture;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const escapeHTML=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const total=()=>state.results.reduce((n,r)=>n+r.score,0);
+const total=()=>totalPoints(state.results);
 
-function save(){try{sessionStorage.setItem(storageKey,JSON.stringify(state));}catch{/* The game also works without browser storage. */}}
-function fresh(city){return {city,ids:pickBars(bars,city),round:0,phase:'guess',guess:null,results:[]};}
+function save(){
+  const key=storageKey(state.city,state.date),value=JSON.stringify(state);
+  memorySaves.set(key,value);
+  try{localStorage.setItem(key,value);}catch{/* Keep progress in memory when browser storage is unavailable. */}
+}
+function fresh(city,date=dailyDate()){return {city,date,ids:dailyBars(bars,city,date),round:0,phase:'guess',guess:null,results:[]};}
 function validPoint(p){return p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&p.lat>=-90&&p.lat<=90&&p.lng>=-180&&p.lng<=180;}
-function readState(city){
+function readState(city,date=dailyDate()){
   try{
-    const s=JSON.parse(sessionStorage.getItem(storageKey));
-    if(!s||s.city!==city||!Array.isArray(s.ids)||s.ids.length!==ROUNDS||new Set(s.ids).size!==ROUNDS||s.ids.some(id=>byId.get(id)?.city!==city))return null;
+    const key=storageKey(city,date);let stored=memorySaves.get(key);
+    try{stored=localStorage.getItem(key)||stored;}catch{/* Fall back to this page’s saved progress. */}
+    const s=JSON.parse(stored||'null'),expected=dailyBars(bars,city,date);
+    if(!s||s.city!==city||s.date!==date||!Array.isArray(s.ids)||s.ids.length!==ROUNDS||s.ids.some((id,i)=>id!==expected[i]))return null;
     if(!Number.isInteger(s.round)||s.round<0||s.round>=ROUNDS||!['guess','result','finished'].includes(s.phase)||!Array.isArray(s.results))return null;
     if(s.results.length!==(s.phase==='guess'?s.round:s.round+1)||s.results.some(r=>!validPoint(r.guess))||(s.guess&&!validPoint(s.guess)))return null;
     if(s.phase==='finished'&&s.results.length!==ROUNDS)return null;
@@ -53,6 +63,7 @@ function drawGuess(point,draggable){
   if(draggable)guessMarker.on('dragend',()=>{const p=guessMarker.getLatLng();placeGuess({lat:p.lat,lng:p.lng});});
 }
 function placeGuess(p){
+  if(ensureToday())return;
   if(state.phase!=='guess'||!validPoint(p))return;
   state.guess={lat:p.lat,lng:p.lng};drawGuess(state.guess,true);save();render();
   $('#announcement').textContent='Pin placed. You can move it or lock in your guess.';
@@ -67,28 +78,30 @@ function drawResult(fit=true){
 function render(){
   const bar=byId.get(state.ids[state.round]);const result=state.phase!=='guess';
   document.title=`Where’s the bar? — ${cities[state.city].short}`;
+  $('#daily-label').textContent=`Daily · ${dailyDateLabel(state.date)}`;
   document.querySelectorAll('[data-city]').forEach(b=>{b.classList.toggle('selected',b.dataset.city===state.city);b.setAttribute('aria-pressed',String(b.dataset.city===state.city));});
   $('#city-label').textContent=cities[state.city].name;
-  $('#round-label').textContent=`ROUND ${state.round+1} OF ${ROUNDS}`;
+  $('#round-label').textContent=`ROUND ${state.round+1} OF ${ROUNDS} · ×${ROUND_WEIGHTS[state.round]}`;
   $('#progress').innerHTML=Array.from({length:ROUNDS},(_,i)=>`<span class="${i<state.results.length?'done':i===state.round?'current':''}" aria-label="Round ${i+1}${i<state.results.length?', complete':i===state.round?', current':''}"></span>`).join('');
-  $('#total-score').innerHTML=`${total().toLocaleString()}<span> / 5,000</span>`;
+  $('#total-score').innerHTML=`${total().toLocaleString()}<span> / ${MAX_SCORE.toLocaleString()}</span>`;
   $('#bar-name').textContent=bar.name;
   $('.prompt-intro').textContent=result?'that was':'okay, where’s';
   $('.big-question').hidden=result;
-  $('#round-instruction').textContent=result?'Blue is your guess. Green is the bar.':'Click the map to place your guess.';
+  $('#round-instruction').textContent=result?'Blue is your guess. Green is the bar.':'Click to place a pin, or hold to guess.';
   $('#map-tip').hidden=result||!!state.guess;
   $('#map-legend').hidden=!result;
   const button=$('#guess-button');
   if(result){
     const r=state.results[state.round];
-    $('#action-copy').innerHTML=`<strong>${distanceLabel(r.distance)} away<span class="points">+${r.score.toLocaleString()} points</span></strong><span><a class="address-link" href="${escapeHTML(bar.source)}" target="_blank" rel="noopener noreferrer">${escapeHTML(bar.address)}</a></span>`;
+    $('#action-copy').innerHTML=`<strong>${distanceLabel(r.distance)} away<span class="points">${r.score}/100 ×${ROUND_WEIGHTS[state.round]} = ${weightedPoints(r.score,state.round)} pts</span></strong><span><a class="address-link" href="${escapeHTML(bar.source)}" target="_blank" rel="noopener noreferrer">${escapeHTML(bar.address)}</a></span>`;
     button.disabled=false;button.textContent=state.round===ROUNDS-1?'See results':'Next bar';
   }else{
-    $('#action-copy').innerHTML=state.guess?'<strong>Pin placed.</strong><span>Click again to move it, or submit your guess.</span>':'<strong>Where is it?</strong><span>Zoom in and click to drop a pin.</span>';
+    $('#action-copy').innerHTML=state.guess?'<strong>Pin placed.</strong><span>Hold the map or press Guess to submit.</span>':'<strong>Where is it?</strong><span>Zoom in, then click or hold the map.</span>';
     button.disabled=!state.guess;button.textContent='Guess';
   }
 }
 function commit(){
+  if(ensureToday())return;
   if(state.phase==='finished'){showResults();return;}
   if(state.phase==='result'){
     if(state.round===ROUNDS-1){state.phase='finished';save();showResults();return;}
@@ -103,14 +116,69 @@ function commit(){
 function showResults(){
   const score=total();
   $('#results-title').textContent='Final score';$('#verdict').textContent='';$('#final-score').textContent=score.toLocaleString();
-  $('#results-list').innerHTML=state.results.map((r,i)=>`<div class="result-item"><span class="result-number">${i+1}</span><div class="result-info"><strong>${escapeHTML(byId.get(state.ids[i]).name)}</strong><span>${distanceLabel(r.distance)} away</span></div><span class="result-points">${r.score.toLocaleString()}</span></div>`).join('');
-  $('#play-again').textContent='Play again';
+  $('#results-list').innerHTML=state.results.map((r,i)=>`<div class="result-item"><span class="result-number">${i+1}</span><div class="result-info"><strong>${escapeHTML(byId.get(state.ids[i]).name)}</strong><span>${distanceLabel(r.distance)} away · ${r.score}/100 ×${ROUND_WEIGHTS[i]}</span></div><span class="result-points">${weightedPoints(r.score,i)}</span></div>`).join('');
+  $('.receipt-top').textContent=`${cities[state.city].short} · ${dailyDateLabel(state.date)}`;
+  $('#close-results').textContent='Done';
   $('#other-city').textContent=state.city==='nyc'?'Try Boston':'Try NYC';
   if(!$('#results-dialog').open)$('#results-dialog').showModal();
 }
 function start(city){
+  holdGesture?.cancel();
   if($('#results-dialog').open)$('#results-dialog').close();
-  state=fresh(city);history.replaceState(null,'',`${location.pathname}?city=${city}`);save();setCityMap();render();
+  const date=dailyDate();state=readState(city,date)||fresh(city,date);
+  history.replaceState(null,'',`${location.pathname}?city=${city}`);save();setCityMap();render();
+  if(state.phase==='guess'&&state.guess)drawGuess(state.guess,true);
+  if(state.phase!=='guess')drawResult();
+  if(state.phase==='finished')showResults();
+  scheduleRollover();
+}
+function ensureToday(){
+  if(state.date===dailyDate())return false;
+  start(state.city);$('#announcement').textContent='A new daily challenge is ready.';return true;
+}
+function scheduleRollover(){
+  clearTimeout(rolloverTimer);
+  rolloverTimer=setTimeout(()=>{ensureToday();scheduleRollover();},Math.max(100,nextDailyReset().getTime()-Date.now()+50));
+}
+function syncProgress(){
+  if(ensureToday())return;
+  const saved=readState(state.city,state.date);
+  if(saved&&JSON.stringify(saved)!==JSON.stringify(state)){
+    holdGesture?.cancel();
+    if($('#results-dialog').open)$('#results-dialog').close();
+    state=saved;clearPins();render();
+    if(state.phase==='guess'&&state.guess)drawGuess(state.guess,true);
+    if(state.phase!=='guess')drawResult();
+    if(state.phase==='finished')showResults();
+  }
+}
+function installHoldToGuess(){
+  const element=$('#map'),indicator=$('#hold-indicator');
+  indicator.style.setProperty('--hold-duration',`${HOLD_MS}ms`);
+  holdGesture=createHoldGesture({
+    onStart:point=>{
+      const rect=$('.map-frame').getBoundingClientRect();
+      indicator.style.left=`${point.x-rect.left}px`;indicator.style.top=`${point.y-rect.top}px`;indicator.hidden=false;
+    },
+    onCancel:()=>{indicator.hidden=true;},
+    onCommit:point=>{
+      if(ensureToday()||state.phase!=='guess')return;
+      placeGuess(point.location);commit();
+    }
+  });
+  element.addEventListener('pointerdown',event=>{
+    if(ensureToday()||state.phase!=='guess')return;
+    if(event.target.closest('.leaflet-control,.leaflet-marker-icon,.leaflet-tooltip,.maplibregl-ctrl'))return;
+    holdGesture.start({pointerId:event.pointerId,button:event.button,isPrimary:event.isPrimary,x:event.clientX,y:event.clientY,location:map.mouseEventToLatLng(event)});
+  });
+  window.addEventListener('pointermove',event=>holdGesture.move({pointerId:event.pointerId,x:event.clientX,y:event.clientY,buttons:event.buttons}),{passive:true});
+  window.addEventListener('pointerup',holdGesture.end);
+  window.addEventListener('pointercancel',holdGesture.end);
+  element.addEventListener('pointerleave',holdGesture.end);
+  element.addEventListener('contextmenu',event=>{if(holdGesture.isActive())event.preventDefault();});
+  window.addEventListener('blur',holdGesture.cancel);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')holdGesture.cancel();});
+  map.on('movestart zoomstart dragstart',holdGesture.cancel);
 }
 async function init(){
   const response=await fetch('./bars.json');if(!response.ok)throw new Error('Bar list unavailable');
@@ -127,11 +195,12 @@ async function init(){
   L.control.zoom({position:'topright'}).addTo(map);labelsLayer=L.layerGroup().addTo(map);
   map.on('zoomend',renderLabels);
   map.on('click',e=>placeGuess(e.latlng));
+  installHoldToGuess();
   $('#map').addEventListener('keydown',e=>{if(e.target===$('#map')&&e.key==='Enter'&&state.phase==='guess'){e.preventDefault();placeGuess(map.getCenter());}});
   $('#reset-map').addEventListener('click',cityView);
   $('#retry-map').addEventListener('click',()=>{location.reload();});
   $('#guess-button').addEventListener('click',commit);
-  $('#play-again').addEventListener('click',()=>start(state.city));
+  $('#close-results').addEventListener('click',()=>$('#results-dialog').close());
   $('#other-city').addEventListener('click',()=>start(state.city==='nyc'?'boston':'nyc'));
   document.querySelectorAll('[data-city]').forEach(b=>b.addEventListener('click',()=>{if(state.city!==b.dataset.city)start(b.dataset.city);}));
   new ResizeObserver(()=>map.invalidateSize({pan:false})).observe($('#map'));
@@ -139,6 +208,10 @@ async function init(){
   if(state.phase==='guess'&&state.guess)drawGuess(state.guess,true);
   if(state.phase!=='guess')drawResult();
   if(state.phase==='finished')showResults();
+  save();scheduleRollover();
+  window.addEventListener('focus',syncProgress);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncProgress();});
+  window.addEventListener('storage',event=>{if(event.key===storageKey(state.city,state.date))syncProgress();});
 }
 init().catch(error=>{
   console.error(error);$('#bar-name').textContent='Well, this is awkward.';
