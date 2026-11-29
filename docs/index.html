@@ -30,7 +30,7 @@
     <section class="prompt" aria-label="Current round">
       <div class="round-meta"><span id="round-label">ROUND 1 OF 5</span><div id="progress" class="progress" aria-label="Round progress"></div></div>
       <div class="bar-prompt"><span class="prompt-intro">okay, where’s</span><h1 id="bar-name">Finding a bar…</h1><span class="big-question" aria-hidden="true">?</span></div>
-      <p id="round-instruction">Tap the map. Make a guess. Act confident.</p>
+      <p id="round-instruction">Click the map to place your guess.</p>
     </section>
     <section class="map-frame" aria-label="Guess the bar’s location">
       <div id="map" role="application" aria-label="Interactive bar guessing map. Use arrow keys to pan, plus or minus to zoom, and Enter to place a pin at the center." tabindex="0"></div>
@@ -41,20 +41,20 @@
       <div class="map-tip" id="map-tip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>Click to place a pin</div>
     </section>
     <section class="action-row" aria-live="polite" aria-atomic="true">
-      <div id="action-copy" class="action-copy"><strong>Big “I know a spot” energy.</strong><span>Let’s see if you actually do.</span></div>
-      <button type="button" id="guess-button" class="primary" disabled>THAT’S THE SPOT</button>
+      <div id="action-copy" class="action-copy"><strong>Where is it?</strong><span>Zoom in and click to drop a pin.</span></div>
+      <button type="button" id="guess-button" class="primary" disabled>Guess</button>
     </section>
   </main>
-  <footer><span>A geography game with questionable priorities.</span><span>Closer = more points. That’s the whole thing.</span></footer>
+
   <dialog id="results-dialog" aria-labelledby="results-title">
     <div class="receipt">
       <div class="receipt-top">FIVE ROUNDS</div>
-      <h2 id="results-title">Well, that happened.</h2>
+      <h2 id="results-title">Final score</h2>
       <div class="final-score" id="final-score">0</div><p class="out-of">OUT OF 5,000</p>
       <p id="verdict" class="verdict"></p>
       <div id="results-list" class="results-list"></div>
-      <button type="button" id="play-again" class="primary">REDEEM MYSELF</button>
-      <button type="button" id="other-city" class="secondary">TRY BOSTON</button>
+      <button type="button" id="play-again" class="primary">Play again</button>
+      <button type="button" id="other-city" class="secondary">Try Boston</button>
       <p class="receipt-foot">Five new bars every game.</p>
     </div>
   </dialog>
