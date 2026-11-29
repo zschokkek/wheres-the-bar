@@ -246,16 +246,6 @@
     "city": "boston"
   },
   {
-    "id": "cheers",
-    "name": "Cheers",
-    "address": "84 Beacon Street",
-    "zip": "02108",
-    "source": "https://www.cheersboston.com/",
-    "lat": 42.355842917731,
-    "lng": -71.071245509886,
-    "city": "boston"
-  },
-  {
     "id": "biddy-earlys",
     "name": "Biddy Early’s",
     "address": "141 Pearl Street",

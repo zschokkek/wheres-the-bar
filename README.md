@@ -28,7 +28,7 @@ Hold the left mouse button (or a finger) still on the map for 650 ms to place an
 
 ## Data and map
 
-24 NYC bars and 12 Boston bars. Addresses checked against venue websites on November 28, 2026. NYC coordinates come from NYC Planning GeoSearch; Boston coordinates come from the US Census geocoder. The 100-meter scoring allowance accounts for address interpolation and building entrances. Each revealed address links to the venue source.
+24 NYC bars and 11 Boston bars. Addresses checked against venue websites on November 28, 2026. NYC coordinates come from NYC Planning GeoSearch; Boston coordinates come from the US Census geocoder. The 100-meter scoring allowance accounts for address interpolation and building entrances. Each revealed address links to the venue source.
 
 Map data © OpenStreetMap contributors, rendered with Leaflet 1.9.4, MapLibre GL JS 5.24.0 and the MapLibre Leaflet adapter 0.1.4. Tiles and base style from OpenFreeMap / OpenMapTiles. Business labels are excluded from the map. Street and water labels remain. Vendored libraries retain their own licenses.
 
